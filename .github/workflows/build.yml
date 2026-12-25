@@ -1,0 +1,19 @@
+name: build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        run: |
+          set "FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319"
+          "%FW%\csc.exe" /nologo /target:winexe /codepage:65001 /out:Tasky.exe /lib:"%FW%","%FW%\WPF" /r:System.dll /r:System.Core.dll /r:Microsoft.CSharp.dll /r:System.Management.dll /r:System.Xaml.dll /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll src\*.cs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tasky
+          path: Tasky.exe
