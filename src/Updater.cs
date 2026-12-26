@@ -96,7 +96,7 @@ namespace Tasky
                 stage.Children.Add(w.Body);
                 if (pinned > 0)
                 {
-                    w.Icon = new Image(); w.Icon.Source = Native.Icon(pins[i % pinned]);
+                    w.Icon = new Image(); w.Icon.Source = Native.Icon(DockWindow.PinPath(pins[i % pinned]));
                     stage.Children.Add(w.Icon);
                 }
                 walkers.Add(w);

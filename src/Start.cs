@@ -71,14 +71,26 @@ namespace Tasky
         readonly ListBox list = new ListBox();
         bool closing;
 
-        public static void Toggle(string side)
+        readonly DockWindow dock;
+        GlassPanel glass;
+
+        public static void Toggle(DockWindow owner)
         {
             if (current != null) { current.Dismiss(); return; }
             if ((DateTime.Now - closedAt).TotalMilliseconds < 250) return;
-            current = new StartMenu(side);
+            current = new StartMenu(owner);
             current.Show(); current.Activate();
             Native.SetForegroundWindow(new WindowInteropHelper(current).Handle);
             current.search.Focus();
+        }
+
+        // AUMID -> uygulama adi (bildirimler icin).
+        public static Dictionary<string, string> Names()
+        {
+            Load();
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (App a in all) map[a.Path] = a.Name;
+            return map;
         }
 
         void Dismiss() { if (!closing) Close(); }
@@ -101,37 +113,73 @@ namespace Tasky
             all = found.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
-        StartMenu(string side)
+        // Kontrol paneliyle ayni gorunum: cam zemin + yuvarlak kartlar.
+        static Border Card(UIElement child)
         {
+            Border b = new Border(); b.CornerRadius = new CornerRadius(18); b.Padding = new Thickness(10, 8, 10, 8);
+            b.Margin = new Thickness(0, 8, 0, 0);
+            b.Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+            b.BorderBrush = new SolidColorBrush(Color.FromArgb(35, 255, 255, 255)); b.BorderThickness = new Thickness(1);
+            b.Child = child;
+            return b;
+        }
+
+        Border Tile(string glyph, string title, string sub, Action click)
+        {
+            StackPanel row = new StackPanel(); row.Orientation = Orientation.Horizontal;
+            TextBlock icon = Ui.Glyph(glyph, 16); icon.Foreground = Brushes.White;
+            row.Children.Add(Ui.Button(icon, 38, 38, new SolidColorBrush(Color.FromRgb(10, 132, 255)), click));
+            StackPanel text = new StackPanel(); text.Margin = new Thickness(10, 0, 0, 0); text.VerticalAlignment = VerticalAlignment.Center;
+            TextBlock a = Ui.Text(title, 13, true), c = Ui.Text(sub, 12, false);
+            a.Foreground = Brushes.White; c.Foreground = Brushes.White;
+            text.Children.Add(a); text.Children.Add(c); row.Children.Add(text);
+            Border card = Card(row); card.Width = 174; card.Margin = new Thickness(0); card.Cursor = Cursors.Hand;
+            card.MouseLeftButtonUp += delegate { Dismiss(); click(); };
+            return card;
+        }
+
+        StartMenu(DockWindow owner)
+        {
+            dock = owner;
             Load();
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
             ShowInTaskbar = false; Topmost = true; ResizeMode = ResizeMode.NoResize;
-            Width = 420; Height = 520;
-            double sw = SystemParameters.PrimaryScreenWidth, sh = SystemParameters.PrimaryScreenHeight;
-            Left = side == "left" ? 100 : side == "right" ? sw - Width - 108 : (sw - Width) / 2;
-            Top = side == "bottom" ? Math.Max(8, sh - Height - 100) : (sh - Height) / 2;
+            Width = 376; Height = Math.Min(540, SystemParameters.PrimaryScreenHeight - 130);
+            Point at = owner.MenuPosition(Width, Height); Left = at.X; Top = at.Y;
 
-            Border card = new Border(); card.CornerRadius = new CornerRadius(26); card.Padding = new Thickness(14);
-            card.Background = new SolidColorBrush(Color.FromArgb(238, 24, 24, 38));
-            card.BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)); card.BorderThickness = new Thickness(1);
-            DockPanel p = new DockPanel();
+            glass = new GlassPanel(30); Content = glass;
+            Border shade = new Border(); shade.Background = new SolidColorBrush(Color.FromArgb(165, 20, 20, 36));
+            glass.Content.Children.Add(shade);
+            DockPanel p = new DockPanel(); p.Margin = new Thickness(10);
+            glass.Content.Children.Add(p);
 
-            search.FontSize = 16; search.Padding = new Thickness(8, 6, 8, 6); search.Margin = new Thickness(0, 0, 0, 10);
-            search.Background = new SolidColorBrush(Color.FromRgb(45, 45, 62)); search.Foreground = Brushes.White;
+            StackPanel tiles = new StackPanel(); tiles.Orientation = Orientation.Horizontal;
+            tiles.Children.Add(Tile("\uE8B7", "Dosyalar", "Gezgini aç", delegate { Start("explorer.exe", null); }));
+            Border settings = Tile("\uE713", "Ayarlar", "Windows", delegate { Start("ms-settings:", null); });
+            settings.Margin = new Thickness(8, 0, 0, 0); tiles.Children.Add(settings);
+            DockPanel.SetDock(tiles, System.Windows.Controls.Dock.Top);
+            p.Children.Add(tiles);
+
+            Grid box = new Grid();
+            TextBlock hint = Ui.Text("Uygulama ara", 15, false); hint.Foreground = new SolidColorBrush(Color.FromArgb(130, 255, 255, 255));
+            hint.Margin = new Thickness(6, 0, 0, 0); hint.IsHitTestVisible = false;
+            search.FontSize = 15; search.Padding = new Thickness(3, 3, 3, 3);
+            search.Background = Brushes.Transparent; search.Foreground = Brushes.White;
             search.CaretBrush = Brushes.White; search.BorderThickness = new Thickness(0);
-            search.TextChanged += delegate { Fill(); };
-            DockPanel.SetDock(search, System.Windows.Controls.Dock.Top);
-            p.Children.Add(search);
+            search.TextChanged += delegate { hint.Visibility = search.Text.Length > 0 ? Visibility.Hidden : Visibility.Visible; Fill(); };
+            box.Children.Add(search); box.Children.Add(hint);
+            Border searchCard = Card(box);
+            DockPanel.SetDock(searchCard, System.Windows.Controls.Dock.Top);
+            p.Children.Add(searchCard);
 
-            StackPanel power = new StackPanel(); power.Orientation = Orientation.Horizontal;
-            power.HorizontalAlignment = HorizontalAlignment.Center; power.Margin = new Thickness(0, 10, 0, 0);
-            power.Children.Add(Power("\uE713", "Ayarlar", delegate { Start("ms-settings:", null); }));
+            StackPanel power = new StackPanel(); power.Orientation = Orientation.Horizontal; power.HorizontalAlignment = HorizontalAlignment.Center;
             power.Children.Add(Power("\uE72E", "Kilitle", delegate { Start("rundll32.exe", "user32.dll,LockWorkStation"); }));
             power.Children.Add(Power("\uE708", "Uyku", delegate { Start("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0"); }));
             power.Children.Add(Power("\uE777", "Yeniden başlat", delegate { Confirm("Yeniden başlatılsın mı?", "/r /t 0"); }));
             power.Children.Add(Power("\uE7E8", "Kapat", delegate { Confirm("Bilgisayar kapatılsın mı?", "/s /t 0"); }));
-            DockPanel.SetDock(power, System.Windows.Controls.Dock.Bottom);
-            p.Children.Add(power);
+            Border powerCard = Card(power);
+            DockPanel.SetDock(powerCard, System.Windows.Controls.Dock.Bottom);
+            p.Children.Add(powerCard);
 
             list.Background = Brushes.Transparent; list.BorderThickness = new Thickness(0);
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
@@ -140,8 +188,7 @@ namespace Tasky
                 ListBoxItem item = ItemsControl.ContainerFromElement(list, (DependencyObject)e.OriginalSource) as ListBoxItem;
                 if (item != null) Launch((App)item.Tag);
             };
-            p.Children.Add(list);
-            card.Child = p; Content = card;
+            p.Children.Add(Card(list));
 
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -177,6 +224,10 @@ namespace Tasky
                 TextBlock t = Ui.Text(a.Name, 14, false); t.Foreground = Brushes.White; t.Margin = new Thickness(12, 0, 0, 0); t.MaxWidth = 300;
                 row.Children.Add(img); row.Children.Add(t);
                 ListBoxItem item = new ListBoxItem(); item.Content = row; item.Tag = a; item.Padding = new Thickness(8, 5, 8, 5);
+                ContextMenu menu = new ContextMenu();
+                App chosen = a;
+                menu.Items.Add(Ui.Item("Dock'a sabitle", delegate { dock.AddPin("app:" + chosen.Name + "*" + chosen.Path); }));
+                item.ContextMenu = menu;
                 list.Items.Add(item);
             }
             if (list.Items.Count > 0) list.SelectedIndex = 0;

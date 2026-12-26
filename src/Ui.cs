@@ -31,6 +31,7 @@ namespace Tasky
             Border b = new Border();
             b.Width = w; b.Height = h; b.CornerRadius = new CornerRadius(h / 2);
             b.Background = background; b.Child = child; b.Cursor = Cursors.Hand;
+            b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
             b.MouseEnter += delegate { b.Opacity = 0.75; };
             b.MouseLeave += delegate { b.Opacity = 1; };
             b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; click(); };

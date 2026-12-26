@@ -10,6 +10,8 @@ Run `Kur.bat`. Tasky is built from source and installed to `C:\taskybydannogloba
 - Adds itself to Windows startup (can be turned off from the dock menu).
 - Opens the Tasky menu when the Windows key is pressed alone (keyboard hook; keys are not recorded).
 
+- With your permission, reads the Windows notification database (read-only) to show badges and its own popup, and turns off the Windows popup banners while running. Notification content is not stored or sent anywhere.
+
 ## Uninstall
 Run `Kaldir.bat`.
 

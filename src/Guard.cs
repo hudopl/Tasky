@@ -67,6 +67,7 @@ namespace Tasky
         // Tasky duzgun kapanmadiysa (cokme, zorla kapatma) taskbar'i geri getir.
         static void RestoreIfNeeded()
         {
+            Banners.Restore();
             if (!File.Exists(Path.Combine(Config.Dir, "taskbar.state"))) return;
             WorkArea.Full();
             SystemTaskbar.Restore();

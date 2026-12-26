@@ -24,7 +24,7 @@ namespace Tasky
             }
         }
 
-        static void Cleanup() { WorkArea.Restore(); SystemTaskbar.Restore(); }
+        static void Cleanup() { WorkArea.Restore(); SystemTaskbar.Restore(); Banners.Restore(); }
 
         [STAThread]
         static void Main(string[] args)
@@ -49,7 +49,7 @@ namespace Tasky
             if (arg == "--stop" || arg == "--restore")
             {
                 if (!first) stop.Set();
-                else SystemTaskbar.Restore(); // calismiyorsa (cokmus olabilir) taskbar'i geri getir
+                else { SystemTaskbar.Restore(); Banners.Restore(); } // calismiyorsa (cokmus olabilir) taskbar'i geri getir
                 return;
             }
             if (!first) return;
@@ -72,11 +72,10 @@ namespace Tasky
 
             try
             {
-                SystemTaskbar.Hide();
-                // Bilgisayar acilinca otomatik baslasin (menuden kapatilabilir).
-                if (Config.Get("startup.init", "") != "1") { SetStartup(true); Config.Set("startup.init", "1"); }
                 app.Startup += delegate
                 {
+                    if (Config.Get("setup.done", "") != "1" && new Setup().ShowDialog() != true) { app.Shutdown(); return; }
+                    SystemTaskbar.Hide();
                     Process.Start(Assembly.GetExecutingAssembly().Location, "--guard " + Process.GetCurrentProcess().Id);
                     new DockWindow().Show(); Widget.Restore();
                 };

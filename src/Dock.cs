@@ -59,6 +59,7 @@ namespace Tasky
             root.LayoutTransform = new ScaleTransform(Size, Size);
             double.TryParse(Config.Get("dock.offset", "0"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out offset);
             SetupDrag();
+            Notify.Arrived += delegate(Note n) { Dispatcher.BeginInvoke(new Action(delegate { Bubble.Push(n); })); };
             ApplyShape();
             // Ayrilan yeri pencere yok olmadan once birak, yoksa Windows'ta asili kaliyor.
             Closing += delegate { WinKey.Remove(); WorkArea.Restore(); };
@@ -74,7 +75,7 @@ namespace Tasky
                 Matrix m = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice;
                 reserved = (int)((BarHeight * Size + BottomGap * 2) * m.M22);
                 Build(); Weather.Fetch(); Media.Poll();
-                WinKey.Install(delegate { Dispatcher.BeginInvoke(new Action(delegate { StartMenu.Toggle(side); })); });
+                WinKey.Install(delegate { Dispatcher.BeginInvoke(new Action(delegate { StartMenu.Toggle(this); })); });
             };
             MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; OpenMenu(DockMenu()); };
 
@@ -171,6 +172,16 @@ namespace Tasky
             };
         }
 
+        // Baslat menusunun acilacagi yer (dock'un yaninda/ustunde).
+        internal Point MenuPosition(double width, double height)
+        {
+            double sw = SystemParameters.PrimaryScreenWidth, sh = SystemParameters.PrimaryScreenHeight, bar = BarHeight * Size + 16;
+            if (side == "left") return new Point(bar + 8, Math.Max(8, (sh - height) / 2));
+            if (side == "right") return new Point(sw - bar - width - 16, Math.Max(8, (sh - height) / 2));
+            double x = IsVisible ? Left + 20 : (sw - width) / 2;
+            return new Point(Math.Max(8, Math.Min(sw - width - 8, x)), Math.Max(8, sh - height - bar - 8));
+        }
+
         void Minimize()
         {
             WorkArea.Restore();
@@ -206,6 +217,7 @@ namespace Tasky
             SystemTaskbar.KeepHidden();
             if (ticks % 5 == 0) { RefreshApps(); UpdateTexts(); }
             if (ticks % 20 == 0) Media.Poll();
+            if (ticks % 15 == 0) Notify.Poll();
             if (ticks % 100 == 0) glass.Refresh();
             if (ticks % 9000 == 0) Weather.Fetch();
         }
@@ -219,7 +231,7 @@ namespace Tasky
             row.Children.Clear();
             signature = "";
             TextBlock startIcon = Ui.Glyph("\uE71D", 22); startIcon.Foreground = fg;
-            Border start = Ui.Button(startIcon, 48, 48, new SolidColorBrush(Color.FromArgb(35, 255, 255, 255)), delegate { StartMenu.Toggle(side); });
+            Border start = Ui.Button(startIcon, 48, 48, new SolidColorBrush(Color.FromArgb(35, 255, 255, 255)), delegate { StartMenu.Toggle(this); });
             start.ToolTip = "Başlat"; start.VerticalAlignment = VerticalAlignment.Center; start.HorizontalAlignment = HorizontalAlignment.Center;
             start.Margin = v ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 8, 0);
             row.Children.Add(start);
@@ -341,6 +353,19 @@ namespace Tasky
             }
         }
 
+        internal static string PinPath(string pin) { return pin.StartsWith("app:") ? "shell:AppsFolder\\" + pin.Substring(pin.IndexOf('*') + 1) : pin; }
+        static string PinName(string pin) { return pin.Substring(4, pin.IndexOf('*') - 4); }
+        static string PinKey(string pin) { return pin.StartsWith("app:") ? "app:" + PinName(pin).ToLowerInvariant() : KeyOf(pin); }
+
+        internal void AddPin(string pin)
+        {
+            List<string> pins = Pins.ToList();
+            if (pins.Any(p => PinKey(p) == PinKey(pin))) return;
+            pins.Add(pin);
+            Config.Set("pins", string.Join("|", pins.ToArray()));
+            signature = ""; RefreshApps();
+        }
+
         static string KeyOf(string path) { return Path.GetFileName(path).ToLowerInvariant(); }
 
         List<AppEntry> Collect()
@@ -348,7 +373,8 @@ namespace Tasky
             List<AppEntry> list = new List<AppEntry>();
             foreach (string p in Pins)
             {
-                AppEntry a = new AppEntry(); a.Path = p; a.Key = KeyOf(p); a.Name = Path.GetFileNameWithoutExtension(p);
+                AppEntry a = new AppEntry(); a.Path = PinPath(p); a.Key = PinKey(p);
+                a.Name = p.StartsWith("app:") ? PinName(p) : Path.GetFileNameWithoutExtension(p);
                 if (a.Key == "explorer.exe") a.Name = "Dosya Gezgini";
                 list.Add(a);
             }
@@ -370,7 +396,9 @@ namespace Tasky
                 string key = KeyOf(path);
                 bool uwp = key == "applicationframehost.exe";
                 if (uwp) key = title.ToString();
-                AppEntry entry = list.FirstOrDefault(x => x.Key == key);
+                string exeName = uwp ? title.ToString() : Path.GetFileNameWithoutExtension(path);
+                AppEntry entry = list.FirstOrDefault(x => x.Key == key)
+                    ?? list.FirstOrDefault(x => x.Key.StartsWith("app:") && Notify.Same(x.Name, exeName));
                 if (entry == null)
                 {
                     entry = new AppEntry(); entry.Key = key; entry.Path = path;
@@ -386,7 +414,7 @@ namespace Tasky
         void RefreshApps()
         {
             List<AppEntry> list = Collect();
-            string sig = string.Join(";", list.Select(a => a.Key + ":" + string.Join(",", a.Windows.Select(w => w.ToString()).OrderBy(x => x).ToArray())).ToArray());
+            string sig = string.Join(";", list.Select(a => a.Key + ":" + string.Join(",", a.Windows.Select(w => w.ToString()).OrderBy(x => x).ToArray()) + "#" + Notify.Count(a)).ToArray());
             if (sig == signature) return;
             signature = sig;
             apps.Children.Clear();
@@ -411,6 +439,17 @@ namespace Tasky
                 else { dot.VerticalAlignment = VerticalAlignment.Bottom; dot.Margin = new Thickness(0, 0, 0, 10); }
                 g.Children.Add(dot);
             }
+            int count = Notify.Count(app);
+            if (count > 0)
+            {
+                TextBlock number = Ui.Text(count > 9 ? "9+" : count.ToString(), 11, true);
+                number.Foreground = Brushes.White; number.HorizontalAlignment = HorizontalAlignment.Center;
+                Border badge = new Border(); badge.MinWidth = 20; badge.Height = 20; badge.CornerRadius = new CornerRadius(10);
+                badge.Background = new SolidColorBrush(Color.FromRgb(255, 59, 48)); badge.Child = number;
+                badge.HorizontalAlignment = HorizontalAlignment.Right; badge.VerticalAlignment = VerticalAlignment.Top;
+                badge.Margin = new Thickness(0, Vertical ? 0 : 14, Vertical ? 14 : 2, 0); badge.IsHitTestVisible = false;
+                g.Children.Add(badge);
+            }
             ToolTip tip = new ToolTip(); tip.Content = app.Name; tip.Placement = side == "left" ? PlacementMode.Right : side == "right" ? PlacementMode.Left : PlacementMode.Top;
             g.ToolTip = tip; ToolTipService.SetInitialShowDelay(g, 100);
             g.MouseEnter += delegate { Zoom(scale, 1.35); };
@@ -429,6 +468,7 @@ namespace Tasky
 
         void Activate(AppEntry app)
         {
+            Notify.Seen(app); signature = "";
             if (app.Windows.Count == 0) { Open(app.Path); return; }
             int i = app.Windows.IndexOf(lastForeground);
             if (i >= 0 && app.Windows.Count == 1) { Native.ShowWindow(lastForeground, 6); lastForeground = IntPtr.Zero; return; }
@@ -439,7 +479,7 @@ namespace Tasky
 
         static void Open(string what)
         {
-            try { ProcessStartInfo p = new ProcessStartInfo(what); p.UseShellExecute = true; Process.Start(p); }
+            try { ProcessStartInfo p = what.StartsWith("shell:") ? new ProcessStartInfo("explorer.exe", "\"" + what + "\"") : new ProcessStartInfo(what); p.UseShellExecute = true; Process.Start(p); }
             catch (Exception e) { MessageBox.Show("Açılamadı: " + what + "\n" + e.Message, "Tasky"); }
         }
 
@@ -454,12 +494,12 @@ namespace Tasky
         {
             ContextMenu m = new ContextMenu();
             m.Items.Add(Ui.Item("Yeni pencere aç", delegate { Open(app.Path); }));
-            bool pinned = Pins.Any(p => KeyOf(p) == app.Key);
+            bool pinned = Pins.Any(p => PinKey(p) == app.Key);
             if (KeyOf(app.Path) != "applicationframehost.exe")
                 m.Items.Add(Ui.Item(pinned ? "Sabitlemeyi kaldır" : "Dock'a sabitle", delegate
                 {
                     List<string> pins = Pins.ToList();
-                    if (pinned) pins.RemoveAll(p => KeyOf(p) == app.Key); else pins.Add(app.Path);
+                    if (pinned) pins.RemoveAll(p => PinKey(p) == app.Key); else pins.Add(app.Path);
                     Config.Set("pins", string.Join("|", pins.ToArray()));
                     signature = ""; RefreshApps();
                 }));
@@ -527,7 +567,7 @@ namespace Tasky
             m.Items.Add(new Separator());
 
             MenuItem about = Ui.Item("About Tasky", null);
-            about.Items.Add(Ui.Item("Tasky 8.0", null));
+            about.Items.Add(Ui.Item("Tasky 9.0", null));
             about.Items.Add(Ui.Item("Stop Tasky", delegate { Application.Current.Shutdown(); }));
             m.Items.Add(about);
             return m;

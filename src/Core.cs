@@ -189,6 +189,8 @@ namespace Tasky
         public static void Peek() { PeekUntil = DateTime.Now.AddSeconds(8); Show(true); }
         public static void Restore()
         {
+            // Hic gizlenmediyse kullanicinin ayarina dokunma.
+            if (!File.Exists(StateFile)) { Show(true); return; }
             int s = 0;
             try { if (File.Exists(StateFile)) { int.TryParse(File.ReadAllText(StateFile), out s); File.Delete(StateFile); } }
             catch (Exception e) { Log.Write(e.Message); }
